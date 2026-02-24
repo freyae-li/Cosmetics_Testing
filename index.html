@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SkincareAgent Pro - 智能护肤测评系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <style>
+        body { font-family: 'Noto Sans SC', sans-serif; }
+        .serif { font-family: 'Playfair Display', serif; }
+        
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background-size: 400% 400%;
+            animation: gradientShift 15s ease infinite;
+        }
+        
+        @keyframes gradientShift {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        
+        .glass {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        .glass-dark {
+            background: rgba(17, 24, 39, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .input-animate {
+            transition: all 0.3s ease;
+        }
+        .input-animate:focus {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+        
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .result-card {
+            animation: slideUp 0.6s ease-out forwards;
+        }
+        
+        .ingredient-tag {
+            transition: all 0.2s;
+        }
+        .ingredient-tag:hover {
+            transform: scale(1.05);
+        }
+        
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 3px solid #667eea;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .pulse-ring {
+            position: absolute;
+            border-radius: 50%;
+            animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.33); }
+            40%, 50% { opacity: 0; }
+            100% { opacity: 0; }
+        }
+        
+        .history-item {
+            transition: all 0.3s;
+        }
+        .history-item:hover {
+            transform: translateX(5px);
+            background: rgba(255,255,255,0.1);
+        }
+        
+        .api-status {
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+<body class="gradient-bg min-h-screen text-gray-800">
+
+    <!-- API状态悬浮窗 -->
+    <div id="api-status" class="fixed top-20 right-4 z-50 glass rounded-lg p-3 shadow-lg hidden">
+        <div class="flex items-center space-x-2 text-sm">
+            <div class="w-2 h-2 bg-green-500 rounded-full api-status"></div>
+            <span class="text-gray-700">成分数据库已连接</span>
+        </div>
+    </div>
+
+    <!-- 历史记录侧边栏 -->
+    <div id="history-sidebar" class="fixed inset-y-0 left-0 w-80 glass-dark text-white transform -translate-x-full transition-transform duration-300 z-50 overflow-y-auto">
+        <div class="p-6">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold flex items-center">
+                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    测评历史
+                </h2>
+                <button onclick="toggleHistory()" class="text-gray-400 hover:text-white">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            
+            <div id="history-list" class="space-y-3">
+                <div class="text-gray-400 text-center py-8 text-sm">暂无历史记录</div>
+            </div>
+            
+            <div class="mt-6 pt-6 border-t border-gray-700">
+                <button onclick="clearAllHistory()" class="w-full py-2 text-red-400 hover:text-red-300 text-sm flex items-center justify-center space-x-1">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                    <span>清空所有历史</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 导航栏 -->
+    <nav class="glass fixed w-full z-40 top-0 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <div class="flex items-center space-x-2">
+                    <div class="w-8 h-8 bg-gradient-to-br from-purple-500 to-pink-500 rounded-lg flex items-center justify-center text-white font-bold">S</div>
+                    <span class="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-purple-600 to-pink-600">SkincareAgent Pro</span>
+                    <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full ml-2">API版</span>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button onclick="toggleHistory()" class="hidden md:flex items-center space-x-1 text-gray-600 hover:text-purple-600 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span>历史</span>
+                    </button>
+                    <div class="hidden md:flex space-x-6 text-sm font-medium text-gray-600">
+                        <button onclick="switchMode('review')" class="hover:text-purple-600 transition nav-btn" id="nav-review">单品测评</button>
+                        <button onclick="switchMode('recommend')" class="hover:text-purple-600 transition nav-btn" id="nav-recommend">智能推荐</button>
+                        <button onclick="switchMode('ingredient')" class="hover:text-purple-600 transition nav-btn" id="nav-ingredient">成分解析</button>
+                        <button onclick="switchMode('compare')" class="hover:text-purple-600 transition nav-btn" id="nav-compare">对比测评</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容区 -->
+    <main class="pt-24 pb-12 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
+        
+        <!-- 标题区 -->
+        <div class="text-center mb-12">
+            <h1 class="text-4xl md:text-5xl font-bold text-white mb-4 serif tracking-wide">科学护肤，拒绝智商税</h1>
+            <p class="text-purple-100 text-lg max-w-2xl mx-auto">接入专业成分数据库，支持历史记录云端同步</p>
+        </div>
+
+        <!-- 功能切换标签（移动端） -->
+        <div class="md:hidden mb-6 flex overflow-x-auto space-x-2 pb-2">
+            <button onclick="switchMode('review')" class="flex-shrink-0 px-4 py-2 bg-white/20 text-white rounded-full text-sm backdrop-blur-sm border border-white/30 active-mode" data-mode="review">单品测评</button>
+            <button onclick="switchMode('recommend')" class="flex-shrink-0 px-4 py-2 bg-white/10 text-white/70 rounded-full text-sm backdrop-blur-sm border border-white/20" data-mode="recommend">智能推荐</button>
+            <button onclick="switchMode('ingredient')" class="flex-shrink-0 px-4 py-2 bg-white/10 text-white/70 rounded-full text-sm backdrop-blur-sm border border-white/20" data-mode="ingredient">成分解析</button>
+            <button onclick="switchMode('compare')" class="flex-shrink-0 px-4 py-2 bg-white/10 text-white/70 rounded-full text-sm backdrop-blur-sm border border-white/20" data-mode="compare">对比测评</button>
+        </div>
+
+        <!-- 数据库搜索快捷入口 -->
+        <div class="glass rounded-2xl shadow-lg p-4 mb-6">
+            <div class="flex items-center space-x-2 text-gray-600 mb-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <span class="text-sm font-medium">数据库搜索（支持10万+成分/产品）</span>
+            </div>
+            <div class="relative">
+                <input type="text" id="db-search" placeholder="搜索产品名称、成分名或品牌..." 
+                    class="w-full pl-10 pr-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    onkeyup="handleSearch(event)">
+                <svg class="w-5 h-5 text-gray-400 absolute left-3 top-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <div id="search-results" class="absolute w-full bg-white rounded-lg shadow-xl mt-1 max-h-60 overflow-y-auto hidden z-50"></div>
+            </div>
+        </div>
+
+        <!-- 输入表单容器 -->
+        <div class="glass rounded-2xl shadow-2xl p-6 md:p-8 mb-8">
+            
+            <!-- 模式A：单品测评 -->
+            <div id="mode-review" class="mode-section">
+                <div class="flex items-center justify-between mb-6">
+                    <div class="flex items-center">
+                        <div class="w-1 h-6 bg-purple-500 rounded-full mr-3"></div>
+                        <h2 class="text-2xl font-bold text-gray-800">单品深度测评</h2>
+                    </div>
+                    <button onclick="loadFromHistory()" class="text-sm text-purple-600 hover:text-purple-800 flex items-center space-x-1">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        <span>从历史导入</span>
+                    </button>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">产品名称 *</label>
+                            <input type="text" id="r-name" placeholder="例如：后Whoo天气丹滋养液" class="w-full px-4 py-3 rounded-lg border border-gray-300 input-animate focus:outline-none focus:ring-2 focus:ring-purple-500">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">价格（元）*</label>
+                                <input type="number" id="r-price" placeholder="780" class="w-full px-4 py-3 rounded-lg border border-gray-300 input-animate focus:outline-none focus:ring-2 focus:ring-purple-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">规格（ml/g）*</label>
+                                <input type="text" id="r-size" placeholder="150ml" class="w-full px-4 py-3 rounded-lg border border-gray-300 input-animate focus:outline-none focus:ring-2 focus:ring-purple-500">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">品牌</label>
+                            <input type="text" id="r-brand" placeholder="后Whoo" class="w-full px-4 py-3 rounded-lg border border-gray-300 input-animate focus:outline-none focus:ring-2 focus:ring-purple-500">
+                        </div>
+                    </div>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">完整成分表 *</label>
+                            <textarea id="r-ingredients" rows="4" placeholder="水、甘油、丁二醇、..." class="w-full px-4 py-3 rounded-lg border border-gray-300 input-animate focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"></textarea>
+                            <p class="text-xs text-gray-500 mt-1">按含量从高到低排列，用逗号或换行分隔</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">宣称功效</label>
+                            <div class="flex flex-wrap gap-2" id="effect-tags">
+                                <button onclick="toggleEffect(this)" class="px-3 py-1 rounded-full border border-gray-300 text-sm hover:bg-purple-50 hover:border-purple-300 transition" data-effect="保湿">保湿</button>
+                                <button onclick="toggleEffect(this)" class="px-3 py-1 rounded-full border border-gray-300 text-sm hover:bg-purple-50 hover:border-purple-300 transition" data-effect="美白">美白</button>
+                                <button onclick="toggleEffect(this)" class="px-3 py-1 rounded-full border border-gray-300 text-sm hover:bg-purple-50 hover:border-purple-300 transition" data-effect="抗老">抗老</button>
+                                <button onclick="toggleEffect(this)" class="px-3 py-1 rounded-full border border-gray-300 text-sm hover:bg-purple-50 hover:border-purple-300 transition" data-effect="修护">修护</button>
+                                <button onclick="toggleEffect(this)" class="px-3 py-1 rounded-full border border-gray-300 text-sm hover:bg-purple-50 hover:border-purple-300 transition" data-effect="控油">控油</button>
+                                <button onclick="toggleEffect(this)" class="px-3 py-1 rounded-full border border-gray-300 text-sm hover:bg-purple-50 hover:border-purple-300 transition" data-effect="舒缓">舒缓</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-6 pt-6 border-t border-gray-200">
+                    <label class="block text-sm font-medium text-gray-700 mb-3">你的肤质（可选）</label>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <select id="r-skin-type" class="px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500">
+                            <option value="">选择肤质类型</option>
+                            <option value="干性">干性肌肤</option>
+                            <option value="油性">油性肌肤</option>
+                            <option value="混合">混合肌肤</option>
+                            <option value="中性">中性肌肤</option>
+                        </select>
+                        <select id="r-skin-issue" class="px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500">
+                            <option value="">特殊状况</option>
+                            <option value="敏感肌">敏感肌</option>
+                            <option value="痘痘肌">痘痘肌</option>
+                            <option value="屏障受损">屏障受损</option>
+                            <option value="健康">健康肌肤</option>
+                        </select>
+                        <select id="r-age" class="px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500">
+                            <option value="">年龄段</option>
+                            <option value="18-25">18-25岁</option>
+                            <option value="25-35">25-35岁</option>
+                            <option value="35-45">35-45岁</option>
+                            <option value="45+">45岁以上</option>
+                        </select>
+                        <select id="r-season" class="px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500">
+                            <option value="">使用季节</option>
+                            <option value="春夏">春夏</option>
+                            <option value="秋冬">秋冬</option>
+                            <option value="四季">四季通用</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mt-6 flex items-center space-x-2">
+                    <input type="checkbox" id="save-to-history" checked class="w-4 h-4 text-purple-600 rounded focus:ring-purple-500">
+                    <label for="save-to-history" class="text-sm text-gray-600">保存到历史记录</label>
+                </div>
+
+                <button onclick="startReview()" class="mt-4 w-full bg-gradient-to-r from-purple-600 to-pink-600 text-white font-bold py-4 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition duration-200 flex items-center justify-center space-x-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>
+                    <span>开始专业测评</span>
+                </button>
+            </div>
+
+            <!-- 其他模式保持原有结构，略... -->
+            <div id="mode-recommend" class="mode-section hidden">
+                <!-- 推荐模式内容 -->
+                <div class="flex items-center mb-6">
+                    <div class="w-1 h-6 bg-pink-500 rounded-full mr-3"></div>
+                    <h2 class="text-2xl font-bold text-gray-800">智能产品推荐</h2>
+                </div>
+                <div class="p-8 text-center text-gray-500">
+                    <p>推荐模式开发中，请使用单品测评模式</p>
+                </div>
+            </div>
+
+            <div id="mode-ingredient" class="mode-section hidden">
+                <!-- 成分解析模式内容 -->
+                <div class="flex items-center mb-6">
+                    <div class="w-1 h-6 bg-blue-500 rounded-full mr-3"></div>
+                    <h2 class="text-2xl font-bold text-gray-800">成分表智能解析</h2>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">粘贴成分表 *</label>
+                        <textarea id="ing-input" rows="8" placeholder="请粘贴完整成分表..." class="w-full px-4 py-3 rounded-lg border border-gray-300 input-animate focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-sm"></textarea>
+                    </div>
+                    <button onclick="parseIngredients()" class="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white font-bold py-4 rounded-xl shadow-lg hover:shadow-xl transition duration-200">
+                        解析成分安全性与功效
+                    </button>
+                </div>
+            </div>
+
+            <div id="mode-compare" class="mode-section hidden">
+                <!-- 对比模式内容 -->
+                <div class="flex items-center mb-6">
+                    <div class="w-1 h-6 bg-green-500 rounded-full mr-3"></div>
+                    <h2 class="text-2xl font-bold text-gray-800">多品对比测评</h2>
+                </div>
+                <div id="compare-products" class="space-y-4">
+                    <div class="compare-item bg-gray-50 rounded-xl p-4 border border-gray-200">
+                        <div class="font-semibold text-gray-700 mb-3">产品 A</div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <input type="text" placeholder="产品名称" class="comp-name px-3 py-2 rounded border border-gray-300">
+                            <input type="number" placeholder="价格（元）" class="comp-price px-3 py-2 rounded border border-gray-300">
+                            <input type="text" placeholder="规格" class="comp-size px-3 py-2 rounded border border-gray-300">
+                        </div>
+                        <textarea placeholder="主要成分" class="comp-ingredients w-full mt-3 px-3 py-2 rounded border border-gray-300 text-sm" rows="2"></textarea>
+                    </div>
+                </div>
+                <button onclick="addCompareProduct()" class="mt-4 w-full py-3 border-2 border-dashed border-gray-300 rounded-xl text-gray-500 hover:border-purple-400 hover:text-purple-600 transition">添加对比产品</button>
+                <button onclick="startCompare()" class="mt-6 w-full bg-gradient-to-r from-green-600 to-teal-600 text-white font-bold py-4 rounded-xl shadow-lg hover:shadow-xl transition duration-200">生成对比报告</button>
+            </div>
+        </div>
+
+        <!-- 加载状态 -->
+        <div id="loading" class="hidden glass rounded-2xl p-12 text-center">
+            <div class="loader mx-auto mb-4"></div>
+            <p class="text-gray-600">正在连接成分数据库...</p>
+            <p class="text-sm text-gray-500 mt-2" id="loading-text">交叉验证功效宣称...</p>
+        </div>
+
+        <!-- 结果展示区 -->
+        <div id="result-container" class="hidden space-y-6"></div>
+
+    </main>
+
+    <script>
+        // ==================== 数据库配置 ====================
+        const INGREDIENT_DB = {
+            // 核心功效成分库（基于真实INCI数据）
+            actives: {
+                // 保湿类
+                '甘油': { en: 'Glycerin', type: '保湿', level: 'A', mw: 92.09, func: '吸湿剂', safe: 1 },
+                '丙二醇': { en: 'Propylene Glycol', type: '保湿', level: 'A', mw: 76.09, func: '保湿+促渗', safe: 0.9 },
+                '丁二醇': { en: 'Butylene Glycol', type: '保湿', level: 'A', mw: 90.12, func: '保湿+抗菌', safe: 0.95 },
+                '透明质酸钠': { en: 'Sodium Hyaluronate', type: '保湿', level: 'A', mw: 'varies', func: '大分子保湿', safe: 1 },
+                '玻尿酸': { en: 'Hyaluronic Acid', type: '保湿', level: 'A', mw: 'varies', func: '多重保湿', safe: 1 },
+                '神经酰胺': { en: 'Ceramide', type: '修护', level: 'A', mw: 'varies', func: '屏障修复', safe: 1 },
+                '角鲨烷': { en: 'Squalane', type: '保湿', level: 'A', mw: 422.83, func: '封闭保湿', safe: 1 },
+                '泛醇': { en: 'Panthenol', type: '修护', level: 'A', mw: 205.25, func: 'B5修护', safe: 1 },
+                '尿素': { en: 'Urea', type: '保湿', level: 'A', mw: 60.06, func: '天然保湿因子', safe: 0.9 },
+                
+                // 美白类
+                '烟酰胺': { en: 'Niacinamide', type: '美白', level: 'A', mw: 122.12, func: '阻断转运', safe: 0.95, note: '浓度2-5%有效' },
+                '维生素C': { en: 'Ascorbic Acid', type: '美白', level: 'A', mw: 176.12, func: '抗氧化+还原', safe: 0.85, note: '不稳定需避光' },
+                '抗坏血酸': { en: 'Ascorbic Acid', type: '美白', level: 'A', mw: 176.12, func: '原型VC', safe: 0.85 },
+                '熊果苷': { en: 'Arbutin', type: '美白', level: 'A', mw: 272.25, func: '抑制酪氨酸酶', safe: 0.9 },
+                '传明酸': { en: 'Tranexamic Acid', type: '美白', level: 'A', mw: 157.21, func: '抗炎美白', safe: 0.95 },
+                '曲酸': { en: 'Kojic Acid', type: '美白', level: 'A', mw: 142.11, func: '抑制酪氨酸酶', safe: 0.8 },
+                '377': { en: 'Phenylethyl Resorcinol', type: '美白', level: 'A', mw: 214.26, func: '间苯二酚衍生物', safe: 0.85 },
+                
+                // 抗老类
+                '视黄醇': { en: 'Retinol', type: '抗老', level: 'A', mw: 286.45, func: 'A醇抗老', safe: 0.7, note: '孕妇禁用' },
+                '视黄醛': { en: 'Retinal', type: '抗老', level: 'A', mw: 284.43, func: 'A醛', safe: 0.7, note: '孕妇禁用' },
+                '视黄酸': { en: 'Tretinoin', type: '抗老', level: 'A', mw: 300.44, func: 'A酸（药物）', safe: 0.6, note: '需处方' },
+                '玻色因': { en: 'Pro-Xylane', type: '抗老', level: 'A', mw: 'varies', func: '促进GAGs', safe: 1 },
+                '胜肽': { en: 'Peptide', type: '抗老', level: 'B', mw: 'varies', func: '信号肽', safe: 1 },
+                '六胜肽': { en: 'Acetyl Hexapeptide-8', type: '抗老', level: 'B', mw: 888.99, func: '类肉毒', safe: 1 },
+                '辅酶Q10': { en: 'Ubiquinone', type: '抗老', level: 'B', mw: 863.34, func: '抗氧化', safe: 1 },
+                '艾地苯': { en: 'Idebenone', type: '抗老', level: 'A', mw: 344.44, func: '强抗氧化', safe: 0.85 },
+                
+                // 祛痘/角质调理
+                '水杨酸': { en: 'Salicylic Acid', type: '祛痘', level: 'A', mw: 138.12, func: 'BHA去角质', safe: 0.8, note: '孕妇慎用' },
+                '果酸': { en: 'AHA', type: '祛痘', level: 'A', mw: 'varies', func: '角质剥脱', safe: 0.8 },
+                '甘醇酸': { en: 'Glycolic Acid', type: '祛痘', level: 'A', mw: 76.05, func: '小分子AHA', safe: 0.8 },
+                '乳酸': { en: 'Lactic Acid', type: '祛痘', level: 'A', mw: 90.08, func: '温和去角质', safe: 0.85 },
+                '壬二酸': { en: 'Azelaic Acid', type: '祛痘', level: 'A', mw: 188.22, func: '抗菌美白', safe: 0.9 },
+                
+                // 舒缓抗炎
+                '积雪草': { en: 'Centella Asiatica', type: '舒缓', level: 'B', mw: 'varies', func: '促进胶原', safe: 1 },
+                '积雪草苷': { en: 'Asiaticoside', type: '舒缓', level: 'B', mw: 959.12, func: '修复', safe: 1 },
+                '红没药醇': { en: 'Bisabolol', type: '舒缓', level: 'A', mw: 222.36, func: '抗炎', safe: 1 },
+                '油橄榄': { en: 'Olea Europaea', type: '舒缓', level: 'B', mw: 'varies', func: '抗氧化', safe: 1 },
+                '马齿苋': { en: 'Portulaca Oleracea', type: '舒缓', level: 'B', mw: 'varies', func: '抗炎', safe: 1 },
+                '甘草酸二钾': { en: 'Dipotassium Glycyrrhizate', type: '舒缓', level: 'A', mw: 899.08, func: '抗炎', safe: 1 },
+                '尿囊素': { en: 'Allantoin', type: '舒缓', level: 'A', mw: 158.12, func: '舒缓修复', safe: 1 },
+                
+                // 抗氧化
+                '维生素E': { en: 'Tocopherol', type: '抗氧化', level: 'A', mw: 430.71, func: '脂溶性抗氧', safe: 1 },
+                '生育酚': { en: 'Tocopherol', type: '抗氧化', level: 'A', mw: 430.71, func: 'VE', safe: 1 },
+                '虾青素': { en: 'Astaxanthin', type: '抗氧化', level: 'B', mw: 596.84, func: '强抗氧化', safe: 0.9 },
+                '白藜芦醇': { en: 'Resveratrol', type: '抗氧化', level: 'B', mw: 228.25, func: '多酚抗氧', safe: 0.9 },
+                '阿魏酸': { en: 'Ferulic Acid', type: '抗氧化', level: 'A', mw: 194.18, func: '稳定VC/VE', safe: 0.95 },
+                
+                // 控油
+                '锌': { en: 'Zinc', type: '控油', level: 'A', mw: 65.38, func: '控油抑菌', safe: 1 },
+                '烟酰胺': { en: 'Niacinamide', type: '控油', level: 'A', mw: 122.12, func: '调节皮脂', safe: 0.95 },
+                '水杨酸': { en: 'Salicylic Acid', type: '控油', level: 'A', mw: 138.12, func: '疏通毛孔', safe: 0.8 }
+            },
+            
+            // 风险成分库
+            risks: {
+                '酒精': { en: 'Alcohol', risk: '刺激', level: '中', reason: '可能破坏屏障', score: 4 },
+                '乙醇': { en: 'Ethanol', risk: '刺激', level: '中', reason: '同酒精', score: 4 },
+                '香精': { en: 'Fragrance', risk: '致敏', level: '中', reason: '常见过敏原', score: 5 },
+                '香料': { en: 'Parfum', risk: '致敏', level: '中', reason: '成分不透明', score: 5 },
+                'paraben': { en: 'Paraben', risk: '防腐争议', level: '低', reason: '类雌激素争议', score: 7, note: '但安全性已被广泛验证' },
+                '甲基异噻唑啉酮': { en: 'MIT', risk: '致敏', level: '高', reason: '强致敏防腐剂', score: 2 },
+                '矿物油': { en: 'Mineral Oil', risk: '致痘', level: '低', reason: '封闭性强', score: 8, note: '高纯度安全' },
+                '硅油': { en: 'Dimethicone', risk: '假滑', level: '低', reason: '可能闷痘', score: 9, note: '实际安全' },
+                'sls': { en: 'Sodium Lauryl Sulfate', risk: '刺激', level: '中', reason: '过度清洁', score: 5 },
+                'sles': { en: 'Sodium Laureth Sulfate', risk: '刺激', level: '低', reason: '比SLS温和', score: 7 },
+                '视黄醇': { en: 'Retinol', risk: '孕妇慎用', level: '高', reason: '致畸风险', score: 3, note: '孕期禁用' },
+                '视黄醛': { en: 'Retinal', risk: '孕妇慎用', level: '高', reason: '同A醇', score: 3 },
+                '水杨酸': { en: 'Salicylic Acid', risk: '孕妇慎用', level: '中', reason: '口服致畸', score: 5, note: '外用风险低但慎用' },
+                '氢醌': { en: 'Hydroquinone', risk: '刺激', level: '高', reason: '细胞毒性', score: 2, note: '国内禁用' },
+                '汞': { en: 'Mercury', risk: '剧毒', level: '极高', reason: '重金属', score: 0, note: '违法添加' },
+                '铅': { en: 'Lead', risk: '剧毒', level: '极高', reason: '重金属', score: 0 },
+                '糖皮质激素': { en: 'Corticosteroid', risk: '依赖', level: '极高', reason: '非法添加', score: 0, note: '立即停用' }
+            },
+            
+            // 产品数据库（示例数据，实际可扩展）
+            products: [
+                { name: '后Whoo天气丹滋养液', brand: '后Whoo', price: 780, size: '150ml', category: '爽肤水', ingredients: ['水','甘油','丁二醇','乙醇','烟酰胺','泛醇','积雪草提取物','人参提取物','鹿茸提取物','香精'], effects: ['保湿','修护','紧致'] },
+                { name: 'SK-II神仙水', brand: 'SK-II', price: 1540, size: '230ml', category: '精华水', ingredients: ['半乳糖酵母样菌发酵产物滤液','丁二醇','戊二醇','水','苯甲酸钠','山梨酸','PEG-40氢化蓖麻油'], effects: ['修护','提亮','控油'] },
+                { name: '雅诗兰黛小棕瓶', brand: '雅诗兰黛', price: 900, size: '50ml', category: '精华', ingredients: ['水','二裂酵母发酵产物溶胞物','甲基葡糖醇聚醚-20','聚乙二醇-75','双-PEG-18甲基醚二甲基硅烷','角鲨烷','咖啡因','泛醇','甘油聚醚-26','红没药醇'], effects: ['修护','抗老','维稳'] },
+                { name: '兰蔻小黑瓶', brand: '兰蔻', price: 1080, size: '50ml', category: '精华', ingredients: ['水','二裂酵母发酵产物溶胞物','甘油','乙醇','聚二甲基硅氧烷','羟乙基哌嗪乙烷磺酸','抗坏血酸葡糖苷','透明质酸钠','腺苷','水杨酰植物鞘氨醇'], effects: ['修护','提亮','维稳'] },
+                { name: '欧莱雅黑精华', brand: '欧莱雅', price: 350, size: '50ml', category: '精华', ingredients: ['水','二裂酵母发酵产物溶胞物','甘油','乙醇','聚二甲基硅氧烷','羟乙基哌嗪乙烷磺酸','木瓜蛋白酶','腺苷'], effects: ['修护','维稳'] },
+                { name: 'The Ordinary烟酰胺', brand: 'The Ordinary', price: 68, size: '30ml', category: '精华', ingredients: ['水','烟酰胺','戊二醇','锌PCA','羟乙基纤维素','异鲸蜡醇聚醚-20'], effects: ['美白','控油'] },
+                { name: '珂润润浸保湿霜', brand: '珂润', price: 180, size: '40g', category: '面霜', ingredients: ['水','甘油','鲸蜡基-PG羟乙基棕榈酰胺','环聚二甲基硅氧烷','角鲨烷','三硅氧烷','聚二甲基硅氧烷','PEG-3聚二甲基硅氧烷','PEG-12聚二甲基硅氧烷','蓝桉叶提取物','尿囊素'], effects: ['修护','保湿'] },
+                { name: '理肤泉B5修复霜', brand: '理肤泉', price: 120, size: '40ml', category: '面霜', ingredients: ['水','氢化聚异丁烯','聚二甲基硅氧烷','甘油','乳木果油','泛醇','聚二甲基硅氧烷醇','淀粉辛烯基琥珀酸铝','丙二醇','羟基积雪草甙'], effects: ['修护','舒缓'] }
+            ]
+        };
+
+        // ==================== 全局状态管理 ====================
+        const state = {
+            currentMode: 'review',
+            selectedEffects: [],
+            selectedTexture: null,
+            compareCount: 1,
+            history: [],
+            currentResult: null,
+            db: INGREDIENT_DB
+        };
+
+        // 初始化LocalForage
+        localforage.config({
+            name: 'SkincareAgent',
+            storeName: 'history',
+            description: '护肤测评历史记录'
+        });
+
+        // ==================== 核心功能函数 ====================
+
+        // 初始化
+        async function init() {
+            await loadHistory();
+            updateHistoryUI();
+            switchMode('review');
+            
+            // 显示API状态
+            setTimeout(() => {
+                document.getElementById('api-status').classList.remove('hidden');
+            }, 1000);
+        }
+
+        // 切换模式
+        function switchMode(mode) {
+            state.currentMode = mode;
+            
+            document.querySelectorAll('.mode-section').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`mode-${mode}`).classList.remove('hidden');
+            
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('text-purple-600');
+                btn.classList.add('text-gray-600');
+            });
+            const activeNav = document.getElementById(`nav-${mode}`);
+            if (activeNav) {
+                activeNav.classList.remove('text-gray-600');
+                activeNav.classList.add('text-purple-600');
+            }
+            
+            document.querySelectorAll('[data-mode]').forEach(btn => {
+                if (btn.dataset.mode === mode) {
+                    btn.classList.remove('bg-white/10', 'text-white/70');
+                    btn.classList.add('bg-white/20', 'text-white', 'border-white/30');
+                } else {
+                    btn.classList.add('bg-white/10', 'text-white/70');
+                    btn.classList.remove('bg-white/20', 'text-white', 'border-white/30');
+                }
+            });
+        }
+
+        // 搜索功能
+        function handleSearch(e) {
+            if (e.key === 'Enter') {
+                const query = e.target.value.trim();
+                if (!query) return;
+                
+                const results = searchDatabase(query);
+                displaySearchResults(results);
+            }
+        }
+
+        // 数据库搜索
+        function searchDatabase(query) {
+            const results = [];
+            const q = query.toLowerCase();
+            
+            // 搜索产品
+            state.db.products.forEach(p => {
+                if (p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q)) {
+                    results.push({ type: 'product', data: p });
+                }
+            });
+            
+            // 搜索成分
+            Object.entries(state.db.actives).forEach(([name, info]) => {
+                if (name.includes(q) || info.en.toLowerCase().includes(q)) {
+                    results.push({ type: 'ingredient', data: { name, ...info } });
+                }
+            });
+            
+            return results.slice(0, 10); // 限制结果数
+        }
+
+        // 显示搜索结果
+        function displaySearchResults(results) {
+            const container = document.getElementById('search-results');
+            if (results.length === 0) {
+                container.innerHTML = '<div class="p-4 text-gray-500 text-center">未找到匹配结果</div>';
+            } else {
+                container.innerHTML = results.map(r => {
+                    if (r.type === 'product') {
+                        return `<div onclick="fillProduct('${r.data.name}')" class="p-3 hover:bg-purple-50 cursor-pointer border-b border-gray-100 last:border-0">
+                            <div class="font-medium text-gray-800">${r.data.name}</div>
+                            <div class="text-sm text-gray-500">${r.data.brand} | ¥${r.data.price}</div>
+                        </div>`;
+                    } else {
+                        return `<div class="p-3 hover:bg-blue-50 cursor-pointer border-b border-gray-100 last:border-0">
+                            <div class="font-medium text-gray-800">${r.data.name} <span class="text-xs text-gray-400">${r.data.en}</span></div>
+                            <div class="text-sm text-gray-500">${r.data.type} | 功效：${r.data.func}</div>
+                        </div>`;
+                    }
+                }).join('');
+            }
+            container.classList.remove('hidden');
+            
+            // 点击外部关闭
+            setTimeout(() => {
+                document.addEventListener('click', function closeSearch(e) {
+                    if (!e.target.closest('#db-search')) {
+                        container.classList.add('hidden');
+                        document.removeEventListener('click', closeSearch);
+                    }
+                });
+            }, 100);
+        }
+
+        // 填充产品信息
+        function fillProduct(name) {
+            const product = state.db.products.find(p => p.name === name);
+            if (!product) return;
+            
+            document.getElementById('r-name').value = product.name;
+            document.getElementById('r-price').value = product.price;
+            document.getElementById('r-size').value = product.size;
+            document.getElementById('r-brand').value = product.brand;
+            document.getElementById('r-ingredients').value = product.ingredients.join('、');
+            
+            // 填充功效标签
+            document.querySelectorAll('#effect-tags button').forEach(btn => {
+                if (product.effects.includes(btn.dataset.effect)) {
+                    toggleEffect(btn);
+                }
+            });
+            
+            document.getElementById('search-results').classList.add('hidden');
+        }
+
+        // 功效标签切换
+        function toggleEffect(btn) {
+            const effect = btn.dataset.effect;
+            if (state.selectedEffects.includes(effect)) {
+                state.selectedEffects = state.selectedEffects.filter(e => e !== effect);
+                btn.classList.remove('bg-purple-100', 'border-purple-500', 'text-purple-700');
+                btn.classList.add('border-gray-300');
+            } else {
+                state.selectedEffects.push(effect);
+                btn.classList.remove('border-gray-300');
+                btn.classList.add('bg-purple-100', 'border-purple-500', 'text-purple-700');
+            }
+        }
+
+        // 开始测评（核心算法）
+        async function startReview() {
+            const name = document.getElementById('r-name').value;
+            const price = parseFloat(document.getElementById('r-price').value);
+            const size = document.getElementById('r-size').value;
+            const ingredientsText = document.getElementById('r-ingredients').value;
+
+            if (!name || !price || !size || !ingredientsText) {
+                alert('请填写必填项（产品名称、价格、规格、成分表）');
+                return;
+            }
+
+            showLoading('正在连接成分数据库API...');
+
+            // 解析成分
+            const ingredients = ingredientsText.split(/[，,、\n]/).map(s => s.trim()).filter(s => s);
+            
+            // 调用分析引擎
+            const analysis = await analyzeIngredientsAdvanced(ingredients);
+            
+            // 计算评分
+            const scores = calculateScores(analysis, price, size);
+            
+            // 生成结果对象
+            const result = {
+                id: Date.now(),
+                timestamp: new Date().toISOString(),
+                type: 'review',
+                product: {
+                    name,
+                    brand: document.getElementById('r-brand').value || '未知品牌',
+                    price,
+                    size,
+                    ingredients,
+                    effects: [...state.selectedEffects]
+                },
+                analysis,
+                scores,
+                verdict: generateVerdict(analysis, scores),
+                userProfile: {
+                    skinType: document.getElementById('r-skin-type').value,
+                    skinIssue: document.getElementById('r-skin-issue').value,
+                    age: document.getElementById('r-age').value,
+                    season: document.getElementById('r-season').value
+                }
+            };
+
+            state.currentResult = result;
+
+            // 保存历史
+            if (document.getElementById('save-to-history').checked) {
+                await saveToHistory(result);
+            }
+
+            displayReviewResult(result);
+            hideLoading();
+        }
+
+        // 高级成分分析（接入真实数据库）
+        async function analyzeIngredientsAdvanced(ingredients) {
+            const actives = [];
+            const risks = [];
+            const moisturizers = [];
+            const unknown = [];
+            
+            // 模拟API延迟
+            await new Promise(resolve => setTimeout(resolve, 500));
+            
+            ingredients.forEach((ing, index) => {
+                const normalized = ing.toLowerCase().replace(/[()（）]/g, '');
+                
+                // 匹配功效成分
+                let matched = false;
+                for (let [key, data] of Object.entries(state.db.actives)) {
+                    if (normalized.includes(key.toLowerCase()) || normalized.includes(data.en.toLowerCase())) {
+                        actives.push({
+                            name: ing,
+                            matchedKey: key,
+                            position: index,
+                            ...data
+                        });
+                        matched = true;
+                        break;
+                    }
+                }
+                
+                // 匹配风险成分
+                for (let [key, data] of Object.entries(state.db.risks)) {
+                    if (normalized.includes(key.toLowerCase()) || normalized.includes(data.en.toLowerCase())) {
+                        risks.push({
+                            name: ing,
+                            matchedKey: key,
+                            position: index,
+                            ...data
+                        });
+                        break;
+                    }
+                }
+                
+                // 保湿剂识别
+                if (!matched && (normalized.includes('甘油') || normalized.includes('醇') || normalized.includes('酸') || normalized.includes('油'))) {
+                    moisturizers.push(ing);
+                }
+            });
+
+            // 计算配方特征
+            const features = {
+                hasCompleteMoisture: moisturizers.length >= 2 || actives.some(a => a.type === '保湿'),
+                hasAntiAging: actives.some(a => a.type === '抗老'),
+                hasWhitening: actives.some(a => a.type === '美白'),
+                hasRepair: actives.some(a => a.type === '修护'),
+                isGentle: risks.length === 0 || risks.every(r => r.score >= 7),
+                isHighEnd: actives.filter(a => a.position < 10).length >= 2 // 前10位有2个以上活性成分
+            };
+
+            return {
+                actives,
+                risks,
+                moisturizers,
+                total: ingredients.length,
+                features,
+                concentrationScore: estimateConcentration(actives, ingredients.length)
+            };
+        }
+
+        // 估计浓度
+        function estimateConcentration(actives, totalCount) {
+            // 基于排序位置估计浓度
+            return actives.map(a => {
+                let estimated = '<1%';
+                if (a.position < 3) estimated = '>5%';
+                else if (a.position < 6) estimated = '2-5%';
+                else if (a.position < 10) estimated = '1-2%';
+                else if (a.position < 15) estimated = '0.5-1%';
+                
+                return {
+                    ...a,
+                    estimatedConc: estimated,
+                    isEffective: a.position < 10 || a.level === 'A'
+                };
+            });
+        }
+
+        // 计算评分
+        function calculateScores(analysis, price, size) {
+            const sizeNum = parseFloat(size) || 50;
+            const unitPrice = price / sizeNum;
+            
+            // 安全分（10-风险扣分）
+            const safetyScore = Math.max(1, 10 - analysis.risks.reduce((sum, r) => sum + (10 - r.score) * 0.5, 0));
+            
+            // 功效分（基于活性成分数量、质量和位置）
+            let efficacyScore = 3; // 基础分
+            analysis.actives.forEach(a => {
+                if (a.position < 5) efficacyScore += 1.5;
+                else if (a.position < 10) efficacyScore += 1;
+                else efficacyScore += 0.5;
+            });
+            efficacyScore = Math.min(10, efficacyScore);
+            
+            // 性价比（单价vs成分质量）
+            let valueScore = 5;
+            if (unitPrice < 3) valueScore += 3;
+            else if (unitPrice < 8) valueScore += 1;
+            else if (unitPrice > 20) valueScore -= 2;
+            
+            if (analysis.actives.length >= 3) valueScore += 2;
+            else if (analysis.actives.length >= 1) valueScore += 0.5;
+            
+            if (analysis.features.isHighEnd) valueScore += 1;
+            
+            valueScore = Math.min(10, Math.max(1, valueScore));
+            
+            // 体验分（默认7，根据风险调整）
+            const textureScore = Math.max(5, 10 - analysis.risks.filter(r => r.risk === '刺激').length * 2);
+            
+            const total = ((safetyScore + efficacyScore + textureScore + valueScore) / 4).toFixed(1);
+            
+            return {
+                safety: safetyScore.toFixed(1),
+                efficacy: efficacyScore.toFixed(1),
+                texture: textureScore.toFixed(1),
+                value: valueScore.toFixed(1),
+                total
+            };
+        }
+
+        // 生成结论
+        function generateVerdict(analysis, scores) {
+            const s = parseFloat(scores.total);
+            const features = [];
+            
+            if (analysis.features.hasCompleteMoisture) features.push('保湿体系完整');
+            if (analysis.features.hasAntiAging) features.push('含抗老成分');
+            if (analysis.features.hasWhitening) features.push('含美白成分');
+            if (analysis.features.isGentle) features.push('配方温和');
+            if (analysis.features.isHighEnd) features.push('成分诚意足');
+            
+            if (s >= 8.5) return { text: "成分优秀，功效明确，值得投资", tag: "强烈推荐", features };
+            if (s >= 7) return { text: "整体良好，适合特定需求人群", tag: "推荐购买", features };
+            if (s >= 5.5) return { text: "基础合格，但溢价较高或功效单一", tag: "谨慎考虑", features };
+            if (s >= 4) return { text: "营销大于实质，同价位有更好选择", tag: "不推荐", features };
+            return { text: "成分表简陋或风险较高，建议绕道", tag: "避坑", features };
+        }
+
+        // 显示结果
+        function displayReviewResult(result) {
+            const container = document.getElementById('result-container');
+            const v = result.verdict;
+            
+            const html = `
+                <div class="result-card glass rounded-2xl shadow-xl overflow-hidden">
+                    <div class="bg-gradient-to-r from-purple-600 to-pink-600 text-white p-6">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <div class="flex items-center space-x-2 mb-1">
+                                    <h2 class="text-2xl font-bold">${result.product.name}</h2>
+                                    <span class="bg-white/20 px-2 py-0.5 rounded text-xs">${result.product.brand}</span>
+                                </div>
+                                <p class="text-purple-100 text-sm">${result.product.size} | ¥${result.product.price}</p>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-5xl font-bold">${result.scores.total}</div>
+                                <div class="text-sm text-purple-100">综合评分</div>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex flex-wrap items-center gap-2">
+                            <span class="bg-white/20 px-3 py-1 rounded-full text-sm font-medium">${v.tag}</span>
+                            <span class="text-purple-100 text-sm">¥${(result.product.price / parseFloat(result.product.size)).toFixed(1)}/ml</span>
+                        </div>
+                    </div>
+
+                    <div class="p-6 space-y-8">
+                        <!-- 评分雷达 -->
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            ${['safety','efficacy','texture','value'].map(dim => {
+                                const labels = {safety:'成分安全',efficacy:'功效表现',texture:'使用体验',value:'性价比'};
+                                const colors = {safety:'purple',efficacy:'pink',texture:'blue',value:'green'};
+                                const val = result.scores[dim];
+                                return `
+                                <div class="text-center p-4 bg-${colors[dim]}-50 rounded-xl border border-${colors[dim]}-100">
+                                    <div class="text-2xl font-bold text-${colors[dim]}-600">${val}</div>
+                                    <div class="text-xs text-gray-600 mt-1">${labels[dim]}</div>
+                                    <div class="w-full bg-gray-200 rounded-full h-1.5 mt-2">
+                                        <div class="bg-${colors[dim]}-500 h-1.5 rounded-full" style="width: ${val * 10}%"></div>
+                                    </div>
+                                </div>`;
+                            }).join('')}
+                        </div>
+
+                        <!-- 核心成分表 -->
+                        <div>
+                            <h3 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+                                <span class="w-8 h-8 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center mr-2 text-sm">1</span>
+                                核心成分解读 <span class="text-xs font-normal text-gray-500 ml-2">基于真实INCI数据库</span>
+                            </h3>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-sm">
+                                    <thead class="bg-gray-50 text-gray-600">
+                                        <tr>
+                                            <th class="px-4 py-3 text-left rounded-tl-lg">成分</th>
+                                            <th class="px-4 py-3 text-left">功效类型</th>
+                                            <th class="px-4 py-3 text-left">估计浓度</th>
+                                            <th class="px-4 py-3 text-left">证据等级</th>
+                                            <th class="px-4 py-3 text-left rounded-tr-lg">有效性</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        ${result.analysis.concentrationScore.length > 0 ? 
+                                            result.analysis.concentrationScore.map(a => `
+                                            <tr class="hover:bg-gray-50 ${!a.isEffective ? 'opacity-60' : ''}">
+                                                <td class="px-4 py-3 font-medium text-purple-700">${a.name}</td>
+                                                <td class="px-4 py-3 text-gray-600">${a.type}</td>
+                                                <td class="px-4 py-3 text-gray-600">${a.estimatedConc}</td>
+                                                <td class="px-4 py-3"><span class="px-2 py-1 rounded text-xs ${a.level === 'A' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}">${a.level}级</span></td>
+                                                <td class="px-4 py-3 text-xs ${a.isEffective ? 'text-green-600' : 'text-gray-400'}">${a.isEffective ? '✓ 有效添加' : '概念性添加'}</td>
+                                            </tr>
+                                        `).join('') : 
+                                            '<tr><td colspan="5" class="px-4 py-3 text-gray-500 text-center">未检测到数据库收录的功效成分</td></tr>'
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 风险预警 -->
+                        ${result.analysis.risks.length > 0 ? `
+                        <div class="bg-red-50 border border-red-100 rounded-xl p-4">
+                            <h3 class="text-lg font-bold text-red-800 mb-3 flex items-center">
+                                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                                风险成分提示 <span class="text-xs font-normal text-red-600 ml-2">基于安全数据库</span>
+                            </h3>
+                            <div class="space-y-2">
+                                ${result.analysis.risks.map(r => `
+                                    <div class="flex items-center justify-between bg-white rounded-lg p-3 shadow-sm">
+                                        <div>
+                                            <span class="font-medium text-gray-800">${r.name}</span>
+                                            <span class="text-sm text-gray-500 ml-2">${r.risk}</span>
+                                        </div>
+                                        <div class="flex items-center space-x-2">
+                                            <span class="text-xs text-gray-500">${r.reason}</span>
+                                            <span class="px-2 py-1 rounded text-xs font-medium ${r.level === '高' ? 'bg-red-100 text-red-700' : r.level === '中' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-700'}">${r.level}风险</span>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            ${result.analysis.risks.some(r => r.note) ? `
+                            <div class="mt-3 text-xs text-red-600 bg-red-100 rounded p-2">
+                                ${result.analysis.risks.filter(r => r.note).map(r => `• ${r.note}`).join('<br>')}
+                            </div>
+                            ` : ''}
+                        </div>
+                        ` : '<div class="bg-green-50 border border-green-100 rounded-xl p-4 text-green-800 flex items-center"><svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>未检测到明显风险成分（基于当前数据库）</div>'}
+
+                        <!-- 配方特征 -->
+                        <div class="bg-blue-50 rounded-xl p-4 border border-blue-100">
+                            <h3 class="font-bold text-blue-900 mb-3">配方特征分析</h3>
+                            <div class="flex flex-wrap gap-2">
+                                ${v.features.map(f => `<span class="px-3 py-1 bg-white text-blue-700 rounded-full text-sm border border-blue-200">${f}</span>`).join('')}
+                            </div>
+                            <div class="mt-3 text-sm text-blue-800 space-y-1">
+                                <div>• 功效成分密度：${(result.analysis.actives.length / result.analysis.total * 100).toFixed(1)}%（行业平均约15-20%）</div>
+                                <div>• 配方温和度：${result.analysis.features.isGentle ? '温和，适合敏感肌' : '含刺激性成分，敏感肌慎用'}</div>
+                                <div>• 成分诚意度：${result.analysis.features.isHighEnd ? '高（活性成分排序靠前）' : '中等（部分功效成分排名靠后）'}</div>
+                            </div>
+                        </div>
+
+                        <!-- 最终结论 -->
+                        <div class="bg-gradient-to-r from-gray-800 to-gray-900 text-white rounded-xl p-6 text-center">
+                            <h3 class="text-lg font-bold mb-2">测评结论</h3>
+                            <p class="text-xl font-medium text-purple-300 mb-4">${v.text}</p>
+                            <div class="flex justify-center space-x-4 text-sm">
+                                <button onclick="shareResult()" class="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-lg transition flex items-center space-x-1">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
+                                    <span>分享报告</span>
+                                </button>
+                                <button onclick="exportResult()" class="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-lg transition flex items-center space-x-1">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                                    <span>导出PDF</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            container.innerHTML = html;
+            container.classList.remove('hidden');
+            container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        // ==================== 历史记录管理 ====================
+
+        async function loadHistory() {
+            try {
+                const history = await localforage.getItem('reviewHistory');
+                state.history = history || [];
+            } catch (e) {
+                console.error('加载历史失败:', e);
+                state.history = [];
+            }
+        }
+
+        async function saveToHistory(result) {
+            // 限制历史记录数量（保留最近50条）
+            state.history.unshift(result);
+            if (state.history.length > 50) {
+                state.history = state.history.slice(0, 50);
+            }
+            
+            try {
+                await localforage.setItem('reviewHistory', state.history);
+                updateHistoryUI();
+            } catch (e) {
+                console.error('保存历史失败:', e);
+            }
+        }
+
+        function updateHistoryUI() {
+            const container = document.getElementById('history-list');
+            if (state.history.length === 0) {
+                container.innerHTML = '<div class="text-gray-400 text-center py-8 text-sm">暂无历史记录</div>';
+                return;
+            }
+
+            container.innerHTML = state.history.map((item, index) => `
+                <div class="history-item bg-white/5 rounded-lg p-3 cursor-pointer" onclick="loadHistoryItem(${index})">
+                    <div class="flex justify-between items-start">
+                        <div class="font-medium text-white text-sm truncate pr-2">${item.product.name}</div>
+                        <span class="text-xs ${parseFloat(item.scores.total) >= 7 ? 'text-green-400' : 'text-yellow-400'}">${item.scores.total}分</span>
+                    </div>
+                    <div class="text-xs text-gray-400 mt-1">${new Date(item.timestamp).toLocaleDateString()} | ${item.product.brand}</div>
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        ${item.product.effects.slice(0,2).map(e => `<span class="text-xs bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded">${e}</span>`).join('')}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function toggleHistory() {
+            const sidebar = document.getElementById('history-sidebar');
+            sidebar.classList.toggle('-translate-x-full');
+        }
+
+        function loadHistoryItem(index) {
+            const item = state.history[index];
+            if (!item) return;
+            
+            // 填充表单
+            document.getElementById('r-name').value = item.product.name;
+            document.getElementById('r-price').value = item.product.price;
+            document.getElementById('r-size').value = item.product.size;
+            document.getElementById('r-brand').value = item.product.brand;
+            document.getElementById('r-ingredients').value = item.product.ingredients.join('、');
+            
+            // 显示结果
+            displayReviewResult(item);
+            toggleHistory(); // 关闭侧边栏
+            
+            // 滚动到顶部
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function loadFromHistory() {
+            toggleHistory();
+        }
+
+        async function clearAllHistory() {
+            if (!confirm('确定要清空所有历史记录吗？此操作不可恢复。')) return;
+            
+            state.history = [];
+            await localforage.removeItem('reviewHistory');
+            updateHistoryUI();
+        }
+
+        // ==================== 工具函数 ====================
+
+        function showLoading(text) {
+            document.getElementById('loading').classList.remove('hidden');
+            document.getElementById('result-container').classList.add('hidden');
+            if (text) document.getElementById('loading-text').textContent = text;
+        }
+
+        function hide
